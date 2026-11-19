@@ -33,6 +33,7 @@
     kdePackages.kate
     vesktop
     umu-launcher
+    ffmpeg
   ];
 
   services.easyeffects.enable = true;
