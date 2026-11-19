@@ -27,9 +27,20 @@ depend on the display scale present when they start.
 
 * Organization
 Keep Org files, agenda files, and captures rooted in the personal Org
-directory.
+directory. Refresh the agenda's recursive file list whenever opening the
+agenda or TODO list so newly created files are included too.
 #+begin_src emacs-lisp
   (setq org-directory (expand-file-name "~/org/"))
+
+  (defun my/org-refresh-agenda-files (&rest _)
+    "Include every Org file under `org-directory' in the agenda."
+    (setq org-agenda-files
+          (when (file-directory-p org-directory)
+            (directory-files-recursively org-directory "\\.org\\'"))))
+
+  (with-eval-after-load 'org-agenda
+    (advice-add 'org-agenda :before #'my/org-refresh-agenda-files)
+    (advice-add 'org-todo-list :before #'my/org-refresh-agenda-files))
 
   ;; Make attachment commands available to leader bindings without loading
   ;; org-attach until one is invoked.
@@ -299,7 +310,13 @@ so =~/c/n/h= expands to =~/code/nixos/home=.
 current directory outside a project.
 #+begin_src emacs-lisp
   (use-package consult
-    :commands (consult-fd consult-ripgrep consult-buffer consult-line consult-imenu))
+    :commands (consult-fd consult-ripgrep consult-buffer consult-line consult-imenu
+               consult-bookmark))
+
+  (defun my/find-org-files ()
+    "Find files under `org-directory'."
+    (interactive)
+    (consult-fd org-directory))
 
   (defun my/find-project-files ()
     "Find files in the current project, or under `default-directory'."
@@ -880,6 +897,9 @@ Mirrors the nixvim which-key layout.
     "fp" '(my/switch-project :which-key "Find project file")
     "fP" '((lambda () (interactive) (dired "~/code/")) :which-key "Browse ~/code")
 
+    "b"  '(:ignore t :which-key "Bookmarks")
+    "bb" '(consult-bookmark :which-key "Find bookmark")
+
     "g"  '(:ignore t :which-key "Lsp")
     "gd" '(xref-find-definitions :which-key "Go to definition")
     "gh" '(eldoc-box-help-at-point :which-key "Show documentation")
@@ -916,12 +936,14 @@ Mirrors the nixvim which-key layout.
 
     "o"  '(:ignore t :which-key "Org mode")
     "of" '((lambda () (interactive) (ido-find-file-in-dir "~/org/")) :which-key "Org files")
+    "op" '(my/find-org-files :which-key "Find Org file")
     "oa" 'org-agenda
     "oA" '(:ignore t :which-key "Attachments")
     "oAa" 'org-attach-attach-cp
     "oAu" 'org-attach-url
     "oAp" 'org-attach-open
     "ot" 'org-todo-list
+    "oT" '(org-time-stamp :which-key "Insert timestamp")
     "oc" 'org-capture
     "oe" '((lambda () (interactive) (dired "~/org/")) :which-key "Browse ~/org")
     "ox" '(org-export-dispatch :which-key "Export")

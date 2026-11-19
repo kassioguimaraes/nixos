@@ -292,6 +292,9 @@ in {
       comment = "Restore the desktop monitors and USB audio";
       icon = "preferences-desktop-display";
       exec = "${lib.getExe displayMode} desktop";
+      # Plasma registers this as a global shortcut, including over Steam.
+      # Always restore the desktop rather than toggling back into TV mode.
+      settings."X-KDE-Shortcuts" = "End";
       terminal = false;
       categories = [ "Settings" ];
     };

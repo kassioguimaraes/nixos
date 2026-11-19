@@ -33,6 +33,7 @@
     kdePackages.kate
     vesktop
     umu-launcher
+    frame-media-converter
     ffmpeg
   ];
 
