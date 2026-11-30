@@ -56,6 +56,7 @@ in
     laravel
     sshpass
     gnumake
+    awscli2
     vis
     jq
     openapi-generator-cli

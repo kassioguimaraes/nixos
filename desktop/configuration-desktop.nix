@@ -18,6 +18,19 @@
     after = [ "systemd-cryptsetup@luks\\x2d858832cb\\x2db17a\\x2d46c6\\x2daefd\\x2d5aa0783ae4b8.service" ];
   };
 
+  boot.initrd.supportedFilesystems = [ "vfat" ];
+  # The CachyOS kernel defaults to ASCII for FAT filenames. Include its charset
+  # module so the USB key filesystem can be mounted before root is unlocked.
+  boot.initrd.kernelModules = [ "nls_ascii" ];
+
+  boot.initrd.luks.devices."luks-858832cb-b17a-46c6-aefd-5aa0783ae4b8".keyFile =
+    "/desktop.key:UUID=9AEF-3B28";
+  boot.initrd.luks.devices."luks-858832cb-b17a-46c6-aefd-5aa0783ae4b8".keyFileTimeout = 10;
+
+  boot.initrd.luks.devices."luks-b2a5dc40-ccd0-420f-b2a6-fac62e8186fe".keyFile =
+    "/desktop.key:UUID=9AEF-3B28";
+  boot.initrd.luks.devices."luks-b2a5dc40-ccd0-420f-b2a6-fac62e8186fe".keyFileTimeout = 10;
+
   environment.etc."crypttab".text = ''
     steam-games /dev/disk/by-partlabel/steam /root/.secrets/steam.key luks
   '';

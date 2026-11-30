@@ -1,7 +1,15 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   imports = [
+    {
+      # Overwrite conflicts for every managed file, including XDG config files.
+      options.home.file = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.submodule {
+          force = lib.mkForce true;
+        });
+      };
+    }
     ./dev.nix
     ./looks.nix
     ./fish.nix
@@ -35,6 +43,7 @@
     umu-launcher
     frame-media-converter
     ffmpeg
+    qbittorrent
   ];
 
   services.easyeffects.enable = true;

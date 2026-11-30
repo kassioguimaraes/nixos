@@ -14,10 +14,13 @@
 
   # sched-ext scheduler as a separate boot entry, to compare against BORE.
   specialisation.scx-lavd.configuration = {
-    services.scx = {
+    services.scx-loader = {
       enable = true;
-      scheduler = "scx_lavd";
-      extraArgs = [ "--performance" ];
+      config = {
+        default_sched = "scx_lavd";
+        default_mode = "Gaming";
+        scheds.scx_lavd.gaming_mode = [ "--performance" ];
+      };
     };
   };
 
