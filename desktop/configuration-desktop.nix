@@ -8,6 +8,16 @@
 
   boot.kernelPackages = pkgs.linuxPackages_latest;
   boot.kernelModules = [ "ntsync" ];
+  # Short menu window; still enough to pick the scx-lavd specialisation.
+  boot.loader.timeout = 1;
+  # Only critical kernel messages on the console (hides e.g. the harmless
+  # "virt/tdx: TDX not supported" error). Everything still goes to the journal.
+  boot.consoleLogLevel = 3;
+
+  # Socket-activated: dockerd (and containers with restart policies) only come
+  # up on the first `docker` command, not at boot. Keeps gaming sessions clean.
+  virtualisation.docker.enableOnBoot = false;
+
   boot.initrd.luks.devices."luks-b2a5dc40-ccd0-420f-b2a6-fac62e8186fe".device =
     "/dev/disk/by-uuid/b2a5dc40-ccd0-420f-b2a6-fac62e8186fe";
 
@@ -25,14 +35,14 @@
 
   boot.initrd.luks.devices."luks-858832cb-b17a-46c6-aefd-5aa0783ae4b8".keyFile =
     "/desktop.key:UUID=9AEF-3B28";
-  boot.initrd.luks.devices."luks-858832cb-b17a-46c6-aefd-5aa0783ae4b8".keyFileTimeout = 10;
+  boot.initrd.luks.devices."luks-858832cb-b17a-46c6-aefd-5aa0783ae4b8".keyFileTimeout = 6;
 
   boot.initrd.luks.devices."luks-b2a5dc40-ccd0-420f-b2a6-fac62e8186fe".keyFile =
     "/desktop.key:UUID=9AEF-3B28";
-  boot.initrd.luks.devices."luks-b2a5dc40-ccd0-420f-b2a6-fac62e8186fe".keyFileTimeout = 10;
+  boot.initrd.luks.devices."luks-b2a5dc40-ccd0-420f-b2a6-fac62e8186fe".keyFileTimeout = 6;
 
   environment.etc."crypttab".text = ''
-    steam-games /dev/disk/by-partlabel/steam /root/.secrets/steam.key luks
+    steam-games /dev/disk/by-partlabel/steam /root/.secrets/steam.key luks,noauto
   '';
 
   fileSystems."/home/kassio/games" = {
@@ -41,11 +51,16 @@
     options = [
       "nofail"
       "x-systemd.device-timeout=10s"
+      # Unlock + mount on first access instead of blocking boot on it.
+      "noauto"
+      "x-systemd.automount"
     ];
   };
 
   services.displayManager = {
     sddm.enable = true;
+    # One of: "plasma", "hyprland", "none+dwm". Also what autologin starts.
+    defaultSession = "hyprland";
     autoLogin = {
       enable = true;
       user = "kassio";
@@ -113,7 +128,12 @@
     nvidia-vaapi-driver
     libvdpau-va-gl
     libva-vdpau-driver
+    # Vulkan layer that lets games inside gamescope present straight to it
+    # over Wayland (ENABLE_GAMESCOPE_WSI=1, which Steam sets under -e).
+    # Without it they fall back to gamescope's Xwayland + copy path.
+    gamescope-wsi
   ];
+  hardware.graphics.extraPackages32 = [ pkgs.pkgsi686Linux.gamescope-wsi ];
 
   programs.anime-game-launcher.enable = true;
 

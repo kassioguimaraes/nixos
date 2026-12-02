@@ -7,6 +7,7 @@ let
       coreutils
       gnugrep
       gnused
+      jq
       kdePackages.libkscreen
       systemd
       wireplumber
@@ -29,6 +30,25 @@ let
         exit 1
       }
 
+      # Hyprland is driven through hyprctl; everything else (Plasma) through
+      # kscreen-doctor. hyprctl comes from the system PATH so it always
+      # matches the running compositor. The signature check alone is not
+      # enough: it can linger in the systemd user environment after logout.
+      is_hyprland() {
+        [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] &&
+          hyprctl -j monitors >/dev/null 2>&1
+      }
+
+      hypr_monitors() {
+        hyprctl -j monitors all
+      }
+
+      hypr_eval() {
+        local out
+        out="$(hyprctl eval "$1")"
+        [[ "$out" == ok ]] || die "hyprctl eval failed: $out"
+      }
+
       output_report() {
         # kscreen-doctor emits colors even when stdout is not a terminal.
         # Strip those sequences before parsing its report.
@@ -36,7 +56,11 @@ let
       }
 
       output_names() {
-        output_report | sed -nE 's/^Output: [0-9]+ ([^ ]+).*/\1/p'
+        if is_hyprland; then
+          hypr_monitors | jq -r '.[].name'
+        else
+          output_report | sed -nE 's/^Output: [0-9]+ ([^ ]+).*/\1/p'
+        fi
       }
 
       detect_tv() {
@@ -65,6 +89,10 @@ let
 
       output_enabled() {
         local wanted="$1"
+        if is_hyprland; then
+          hypr_monitors | jq -r --arg n "$wanted" '.[] | select(.name == $n) | (.disabled | not)'
+          return
+        fi
         output_report | awk -v wanted="$wanted" '
           /^Output:/ { active = ($3 == wanted); next }
           active && /^[[:space:]]*enabled[[:space:]]*$/ { print "true"; exit }
@@ -108,18 +136,57 @@ let
         echo "Audio output: $pattern (node $sink_id)"
       }
 
+      hypr_tv_mode() {
+        local tv="$1" desktops="$2" mode output
+        # availableModes entries look like "2560x1440@120.00Hz"; take the
+        # highest refresh rate at the wanted resolution.
+        mode="$(
+          hypr_monitors | jq -r --arg n "$tv" --arg m "$tv_mode_match@" '
+            .[] | select(.name == $n) | .availableModes[]
+            | select(startswith($m)) | rtrimstr("Hz")' |
+            sort -t@ -k2 -n | tail -n1
+        )"
+        [[ -n "$mode" ]] || die "mode $tv_mode_match is unavailable on $tv"
+
+        # Enable the destination first so there is never zero active screens.
+        hypr_eval "hl.monitor({ output = \"$tv\", mode = \"$mode\", position = \"auto\", scale = 1, disabled = false })"
+        while IFS= read -r output; do
+          [[ -n "$output" ]] && hypr_eval "hl.monitor({ output = \"$output\", disabled = true })"
+        done <<< "$desktops"
+      }
+
+      hypr_desktop_mode() {
+        local tv="$1" desktops="$2" output
+        # The config describes the desktop layout (TV disabled), so a reload
+        # restores it. Skip it when already there to avoid a modeset flicker
+        # at login.
+        if [[ "$(output_enabled "$tv")" != "true" ]]; then
+          while IFS= read -r output; do
+            [[ -z "$output" ]] && continue
+            [[ "$(output_enabled "$output")" == "true" ]] || { hyprctl reload >/dev/null; return; }
+          done <<< "$desktops"
+          return
+        fi
+        hyprctl reload >/dev/null
+      }
+
       tv_mode() {
         local tv desktops output tv_mode_id
         tv="$(detect_tv)"
         desktops="$(detect_desktops "$tv")"
-        tv_mode_id="$(mode_id "$tv" "$tv_mode_match")"
-        [[ -n "$tv_mode_id" ]] || die "mode $tv_mode_match is unavailable on $tv"
 
-        # Enable the destination first so Plasma never has zero active screens.
-        kscreen-doctor "output.$tv.enable" "output.$tv.mode.$tv_mode_id" "output.$tv.primary"
-        while IFS= read -r output; do
-          [[ -n "$output" ]] && kscreen-doctor "output.$output.disable"
-        done <<< "$desktops"
+        if is_hyprland; then
+          hypr_tv_mode "$tv" "$desktops"
+        else
+          tv_mode_id="$(mode_id "$tv" "$tv_mode_match")"
+          [[ -n "$tv_mode_id" ]] || die "mode $tv_mode_match is unavailable on $tv"
+
+          # Enable the destination first so Plasma never has zero active screens.
+          kscreen-doctor "output.$tv.enable" "output.$tv.mode.$tv_mode_id" "output.$tv.primary"
+          while IFS= read -r output; do
+            [[ -n "$output" ]] && kscreen-doctor "output.$output.disable"
+          done <<< "$desktops"
+        fi
         set_audio "$tv_audio_match"
 
         if [[ "''${1:-}" != "--no-steam" ]]; then
@@ -136,11 +203,15 @@ let
         printf '%s\n' "$desktops" | grep -Fxq "$main_output" ||
           die "main output $main_output is not one of the desktop displays"
 
-        while IFS= read -r output; do
-          [[ -z "$output" ]] && continue
-          kscreen-doctor "output.$output.enable"
-        done <<< "$desktops"
-        kscreen-doctor "output.$main_output.primary" "output.$tv.disable"
+        if is_hyprland; then
+          hypr_desktop_mode "$tv" "$desktops"
+        else
+          while IFS= read -r output; do
+            [[ -z "$output" ]] && continue
+            kscreen-doctor "output.$output.enable"
+          done <<< "$desktops"
+          kscreen-doctor "output.$main_output.primary" "output.$tv.disable"
+        fi
         set_audio "$desktop_audio_match"
         echo "Desktop mode enabled on $(printf '%s' "$desktops" | tr '\n' ' ')"
       }
@@ -171,6 +242,57 @@ let
         status) show_status ;;
         *) die "usage: display-mode {tv [--no-steam]|desktop|toggle|status}" ;;
       esac
+    '';
+  };
+  # Steam Gamepad UI inside a nested gamescope (Wayland backend, which is the
+  # one that behaves on NVIDIA; no HDR). Profiles match the target screen:
+  #   tv      → TV at 2560x1440@120 (what `display-mode tv` sets)
+  #   desktop → main monitor DP-1 at 1920x1080@144 (VRR comes from Hyprland's
+  #             vrr = 1 on DP-1, so gamescope does not need --adaptive-sync)
+  steamGamescope = pkgs.writeShellApplication {
+    name = "steam-gamescope";
+    runtimeInputs = [ pkgs.coreutils pkgs.procps pkgs.gamescope pkgs.systemd ];
+    text = ''
+      set -euo pipefail
+
+      case "''${1:-desktop}" in
+        tv) width=2560 height=1440 refresh=120 ;;
+        desktop) width=1920 height=1080 refresh=144 ;;
+        *) echo "usage: steam-gamescope {tv|desktop}" >&2; exit 1 ;;
+      esac
+
+      # A Steam client already running outside gamescope would just receive
+      # the request and the new gamescope would exit empty. Close it first.
+      if pgrep -x steam >/dev/null && ! pgrep -f '(^|/)gamescope(-wl)? ' >/dev/null; then
+        echo "Closing the running Steam client to restart it under gamescope"
+        ${lib.getExe pkgs.steam} -shutdown || true
+        for _ in {1..30}; do
+          pgrep -x steam >/dev/null || break
+          sleep 1
+        done
+      fi
+
+      # Launchers send stdout/stderr to /dev/null; keep gamescope's (and
+      # Steam's) output in the journal: journalctl --user -t steam-gamescope
+      exec systemd-cat -t steam-gamescope gamescope \
+        --backend wayland \
+        -W "$width" -H "$height" \
+        -w "$width" -h "$height" \
+        -r "$refresh" \
+        -f -e \
+        -- ${lib.getExe pkgs.steam} -gamepadui
+    '';
+  };
+  # TV mode's Steam: gamescope under Hyprland, plain Gamepad UI under Plasma
+  # (which handles the TV itself).
+  steamTv = pkgs.writeShellApplication {
+    name = "steam-tv";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && hyprctl -j monitors >/dev/null 2>&1; then
+        exec ${lib.getExe steamGamescope} tv
+      fi
+      exec ${lib.getExe pkgs.steam} -gamepadui
     '';
   };
   desktopModeOnLogin = pkgs.writeShellApplication {
@@ -233,7 +355,15 @@ in {
     displayMode
     desktopModeOnLogin
     gamepadTvWatcher
+    steamGamescope
+    steamTv
   ];
+
+  # Same shortcut as Plasma's X-KDE-Shortcuts below. dont_inhibit keeps it
+  # working while a fullscreen client (gamescope/Steam) has focus.
+  wayland.windowManager.hyprland.extraLuaFiles.display-mode = ''
+    hl.bind("End", hl.dsp.exec_cmd("${lib.getExe displayMode} desktop"), { dont_inhibit = true, desc = "Desktop mode" })
+  '';
 
   systemd.user.services.desktop-mode-on-login = {
     Unit = {
@@ -272,13 +402,21 @@ in {
   systemd.user.services.tv-gamepad-ui = {
     Unit.Description = "Steam Gamepad UI on the TV";
     Service = {
-      ExecStart = "${lib.getExe pkgs.steam} -gamepadui";
+      ExecStart = lib.getExe steamTv;
       Restart = "on-failure";
       RestartSec = 2;
     };
   };
 
   xdg.desktopEntries = {
+    steam-gamescope = {
+      name = "Steam (Gamescope)";
+      comment = "Steam Gamepad UI in gamescope on the main monitor (1080p 144Hz)";
+      icon = "steam";
+      exec = "${lib.getExe steamGamescope} desktop";
+      terminal = false;
+      categories = [ "Game" ];
+    };
     tv-mode = {
       name = "TV Mode";
       comment = "Use the TV for Steam Gamepad UI";
