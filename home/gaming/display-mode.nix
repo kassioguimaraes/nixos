@@ -170,6 +170,25 @@ let
         hyprctl reload >/dev/null
       }
 
+      # Noctalia Do Not Disturb follows TV mode. A marker file records that TV
+      # mode turned it on, so desktop mode (also run at every login) never
+      # clears a DND the user enabled by hand. Skipped where noctalia is not
+      # running (e.g. Plasma).
+      dnd_marker="''${XDG_RUNTIME_DIR:-/tmp}/display-mode-dnd"
+
+      dnd_tv_on() {
+        command -v noctalia >/dev/null || return 0
+        [[ "$(noctalia msg notification-dnd-status 2>/dev/null)" == off ]] || return 0
+        noctalia msg notification-dnd-set on >/dev/null 2>&1 && touch "$dnd_marker" || true
+      }
+
+      dnd_tv_off() {
+        [[ -e "$dnd_marker" ]] || return 0
+        rm -f "$dnd_marker"
+        command -v noctalia >/dev/null || return 0
+        noctalia msg notification-dnd-set off >/dev/null 2>&1 || true
+      }
+
       tv_mode() {
         local tv desktops output tv_mode_id
         tv="$(detect_tv)"
@@ -188,6 +207,7 @@ let
           done <<< "$desktops"
         fi
         set_audio "$tv_audio_match"
+        dnd_tv_on
 
         if [[ "''${1:-}" != "--no-steam" ]]; then
           systemctl --user start "$game_unit"
@@ -213,6 +233,7 @@ let
           kscreen-doctor "output.$main_output.primary" "output.$tv.disable"
         fi
         set_audio "$desktop_audio_match"
+        dnd_tv_off
         echo "Desktop mode enabled on $(printf '%s' "$desktops" | tr '\n' ' ')"
       }
 
