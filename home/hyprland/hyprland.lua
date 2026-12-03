@@ -72,6 +72,11 @@ hl.config({
     xwayland = { force_zero_scaling = true },
     binds = { movefocus_cycles_fullscreen = true },
 
+    -- Honour activation requests (xdg-activation / _NET_ACTIVE_WINDOW): focus
+    -- the window and switch to its workspace. Makes window switchers, "open
+    -- in existing window" and notification clicks land on the right window.
+    misc = { focus_on_activate = true },
+
     input = {
         kb_layout = "br",
         kb_options = "caps:escape",
