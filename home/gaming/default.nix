@@ -11,14 +11,21 @@
 
   home.file."antimicro.amgp".source = ./antimicro.amgp;
 
-  xdg.configFile."autostart/antimicrox.desktop".text = ''
-    [Desktop Entry]
-    Type=Application
-    Name=AntiMicroX
-    Exec=${pkgs.antimicrox}/bin/antimicrox --tray --profile ${config.home.homeDirectory}/antimicro.amgp
-    Terminal=false
-    X-GNOME-Autostart-enabled=true
-  '';
+  # A user service instead of an XDG autostart entry: Hyprland doesn't run
+  # XDG autostart, but both Hyprland and Plasma bring up graphical-session.target.
+  systemd.user.services.antimicrox = {
+    Unit = {
+      Description = "AntiMicroX gamepad-to-keyboard mapper";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" "tray.target" ];
+    };
+    Service = {
+      ExecStart = "${pkgs.antimicrox}/bin/antimicrox --tray --profile ${config.home.homeDirectory}/antimicro.amgp";
+      Restart = "on-failure";
+      RestartSec = 3;
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
 
   # The "Steam (Gamescope)" desktop entry lives in ./display-mode.nix, next
   # to the steam-gamescope launcher it shares with TV mode.

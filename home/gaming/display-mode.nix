@@ -300,6 +300,7 @@ let
         -W "$width" -H "$height" \
         -w "$width" -h "$height" \
         -r "$refresh" \
+        --hide-cursor-delay 3000 \
         -f -e \
         -- ${lib.getExe pkgs.steam} -gamepadui
     '';

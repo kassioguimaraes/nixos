@@ -50,12 +50,14 @@ agenda or TODO list so newly created files are included too.
 #+end_src
 
 ** Discord Markdown export
-The stock Markdown exporter uses HTML for some constructs, such as
-strikethrough and tables, and exports TODO headings as regular headings.
-Discord does not render that HTML, so provide a dedicated exporter which uses
-Discord's =~~strikethrough~~= syntax, renders tables as code blocks, and turns
-tasks into checkbox-style list items.  It also omits the export table of
-contents: Discord cannot use Org's generated anchor links.
+The stock Markdown exporter is derived from the HTML one, so anything it
+does not handle itself (timestamps, planning lines, strikethrough, underline,
+footnotes, entities, tables, ...) comes out as HTML, and TODO headings come out
+as regular headings.  Discord does not render that HTML, so provide a dedicated
+exporter which overrides those elements with plain text or Discord syntax,
+renders tables as code blocks, and turns tasks into checkbox-style list items.
+It also omits the export table of contents: Discord cannot use Org's generated
+anchor links.
 #+begin_src emacs-lisp
   (require 'ox-md)
   (defun my/org-discord-table (table _contents info)
@@ -86,26 +88,107 @@ contents: Discord cannot use Org's generated anchor links.
              (todo (org-element-property :todo-keyword headline))
              (done (eq (org-element-property :todo-type headline) 'done))
              (priority (and (plist-get info :with-priority)
-                            (when-let ((value (org-element-property :priority headline)))
+                            (when-let* ((value (org-element-property :priority headline)))
                             (format "[#%s] " (org-priority-to-string value))))))
         (if todo
-            (concat "- " (if done "✅" "☐") " " priority title "\n" contents)
+            (concat "- " (if done "✓" "☐") " " priority title "\n" contents)
           ;; Use Org's literal level so ** becomes ##, even when exporting a
           ;; subtree whose relative level would otherwise start at one.
           (concat (make-string (org-element-property :level headline) ?#)
                   " " priority title "\n\n" contents)))))
 
+  (defun my/org-discord-timestamp (timestamp _contents _info)
+    "Export TIMESTAMP as plain text, e.g. <2026-12-04 Fri 10:00>."
+    (org-timestamp-translate timestamp))
+
+  (defun my/org-discord-planning (planning _contents info)
+    "Export PLANNING (SCHEDULED/DEADLINE/CLOSED) as a plain text line."
+    (mapconcat
+     #'identity
+     (delq nil
+           (mapcar (lambda (entry)
+                     (when-let* ((ts (org-element-property (cdr entry) planning)))
+                       (concat (car entry) ": " (org-export-data ts info))))
+                   '(("CLOSED" . :closed)
+                     ("DEADLINE" . :deadline)
+                     ("SCHEDULED" . :scheduled))))
+     " "))
+
+  (defun my/org-discord-clock (clock _contents info)
+    "Export CLOCK as a plain text line."
+    (concat "CLOCK: "
+            (org-export-data (org-element-property :value clock) info)
+            (when-let* ((duration (org-element-property :duration clock)))
+              (format " (%s)" duration))))
+
+  (defun my/org-discord-strike-through (_object contents _info)
+    (format "~~%s~~" contents))
+
+  (defun my/org-discord-underline (_object contents _info)
+    (format "__%s__" contents))
+
+  (defun my/org-discord-contents (_element contents _info)
+    "Export only CONTENTS, dropping the HTML wrapper."
+    contents)
+
+  (defun my/org-discord-entity (entity _contents _info)
+    (org-element-property :utf-8 entity))
+
+  (defun my/org-discord-statistics-cookie (cookie _contents _info)
+    (org-element-property :value cookie))
+
+  (defun my/org-discord-subscript (_object contents _info)
+    (concat "_" contents))
+
+  (defun my/org-discord-superscript (_object contents _info)
+    (concat "^" contents))
+
+  (defun my/org-discord-footnote-reference (reference _contents info)
+    (format "[%d]" (org-export-get-footnote-number reference info)))
+
+  (defun my/org-discord-inner-template (contents info)
+    "Export CONTENTS followed by plain text footnotes."
+    (let ((footnotes (org-export-collect-footnote-definitions info)))
+      (concat
+       contents
+       (when footnotes
+         (concat
+          "\n"
+          (mapconcat
+           (lambda (fn)
+             (format "[%d] %s" (car fn)
+                     (org-trim (org-export-data (nth 2 fn) info))))
+           footnotes "\n")
+          "\n")))))
+
   (defun my/org-discord-filter-final-output (output backend _info)
-    "Convert remaining Markdown-export HTML into Discord syntax."
+    "Tighten blank lines between task list items and tone down ✅ emoji."
     (if (eq backend 'discord)
         (replace-regexp-in-string
-         "\n\n\\(- [✅☐]\\)" "\n\\1"
-         (replace-regexp-in-string "</?del>" "~~" output))
+         "\n\n\\(- [✓☐]\\)" "\n\\1"
+         (string-replace "✅" "✓" output))
       output))
 
   (org-export-define-derived-backend 'discord 'md
     :translate-alist '((headline . my/org-discord-headline)
-                       (table . my/org-discord-table))
+                       (table . my/org-discord-table)
+                       (timestamp . my/org-discord-timestamp)
+                       (planning . my/org-discord-planning)
+                       (clock . my/org-discord-clock)
+                       (strike-through . my/org-discord-strike-through)
+                       (underline . my/org-discord-underline)
+                       (entity . my/org-discord-entity)
+                       (statistics-cookie . my/org-discord-statistics-cookie)
+                       (subscript . my/org-discord-subscript)
+                       (superscript . my/org-discord-superscript)
+                       (footnote-reference . my/org-discord-footnote-reference)
+                       (inner-template . my/org-discord-inner-template)
+                       (center-block . my/org-discord-contents)
+                       (special-block . my/org-discord-contents)
+                       (inlinetask . my/org-discord-contents)
+                       (verse-block . my/org-discord-contents)
+                       (target . ignore)
+                       (radio-target . my/org-discord-contents))
     :options-alist '((:with-toc nil nil nil))
     :filters-alist '((:filter-final-output . my/org-discord-filter-final-output))
     :menu-entry
