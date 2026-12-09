@@ -20,6 +20,7 @@
     bitwarden-desktop
     zathura
     kew
+    yt-dlp
     bisq2
     gitMinimal
     shotwell

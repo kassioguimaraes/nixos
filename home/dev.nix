@@ -45,6 +45,7 @@ in
   xdg.configFile."kxkbrc".force = true;
 
   home.packages = with pkgs; [
+    just
     kamal
     opencode-desktop
     opencode

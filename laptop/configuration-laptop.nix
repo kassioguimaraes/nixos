@@ -15,14 +15,21 @@
   };
 
   # Provides the Secret Service used by Nextcloud and other applications.
-  # GDM uses the login PAM keyring hook enabled by this service.
+  # The login keyring has an empty password, so the daemon opens it unlocked
+  # without needing a password from PAM.
   services.gnome.gnome-keyring.enable = true;
 
-  services.displayManager = {
-    gdm.enable = true;
-    autoLogin = {
-      enable = true;
-      user = "kassio";
+  # LUKS already gates the machine, so boot straight into Hyprland. After
+  # logging out, greetd falls back to tuigreet.
+  services.greetd = {
+    enable = true;
+    settings = {
+      initial_session = {
+        command = "${config.programs.hyprland.package}/bin/start-hyprland";
+        user = "kassio";
+      };
+      default_session.command =
+        "${pkgs.tuigreet}/bin/tuigreet --time --remember --cmd ${config.programs.hyprland.package}/bin/start-hyprland";
     };
   };
   programs.hyprland.enable = true;

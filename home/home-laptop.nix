@@ -23,4 +23,8 @@
   # Stylix already owns ~/.Xresources, so extend its resource set rather than
   # declaring the file again.
   xresources.properties."Xft.dpi" = 120;
+
+  home.packages = with pkgs; [
+    file-roller
+  ];
 }
