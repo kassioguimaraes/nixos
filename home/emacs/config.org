@@ -1120,6 +1120,40 @@ it is running just switches back to it.
     (magit-stash-include-untracked t))
 #+end_src
 
+** Ediff
+Keep Ediff in the current frame and restore the window layout after quitting.
+Use side-by-side panes when the frame is wider than 160 columns, and stacked
+panes otherwise.
+#+begin_src emacs-lisp
+  (defvar my/ediff-window-config nil)
+
+  (defun my/ediff-save-layout ()
+    "Save the window layout before Ediff starts."
+    (setq my/ediff-window-config
+          (current-window-configuration)))
+
+  (defun my/ediff-restore-layout ()
+    "Restore the window layout saved before Ediff."
+    (when (window-configuration-p my/ediff-window-config)
+      (set-window-configuration my/ediff-window-config)))
+
+  (defun my/ediff-split-window (&optional size)
+    "Split side by side on wide frames, passing SIZE to the split function."
+    (if (> (frame-width) 160)
+        (split-window-horizontally size)
+      (split-window-vertically size)))
+
+  (use-package ediff
+    :ensure nil
+    :custom
+    (ediff-window-setup-function #'ediff-setup-windows-plain)
+    (ediff-split-window-function #'my/ediff-split-window)
+    :hook
+    (ediff-before-setup . my/ediff-save-layout)
+    :init
+    (add-hook 'ediff-after-quit-hook-internal #'my/ediff-restore-layout))
+#+end_src
+
 * Terminal
 ** Ghostel
 Terminal emulator built on libghostty-vt. The native module is downloaded

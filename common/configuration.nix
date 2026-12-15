@@ -135,6 +135,11 @@
   };
 
   services.gvfs.enable = true;
+  # Home Manager activates at boot, before the user session exists. Its dconf
+  # step would otherwise spawn gvfsd without XDG_RUNTIME_DIR, which mounts
+  # gvfsd-fuse at ~/.gvfs and leaves a dead mount when the temporary D-Bus
+  # session exits (Thunar then fails with "Connection refused" on ~).
+  systemd.services.home-manager-kassio.environment.GIO_USE_VFS = "local";
   services.tumbler.enable = true;
   # Allow unfree packages and selected insecure packages needed by desktop apps.
   nixpkgs.config = {
